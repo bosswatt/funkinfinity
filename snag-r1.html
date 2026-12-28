@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SNAG — Sound Grab</title>
+<style>
+:root {
+  --bg: #F5F5F0;
+  --text: #1A1A1A;
+  --secondary: #555555;
+  --meta: #888888;
+  --inset: #E8E8E4;
+  --border: #CCCCCC;
+  --border-heavy: #1A1A1A;
+  --red: #CC3333;
+  --green: #2E8B57;
+  --blue: #2266AA;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+*, *::before, *::after { box-sizing: inherit; margin: 0; padding: 0; }
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  padding: 20px;
+}
+h1 { font-size: 22px; font-weight: 700; letter-spacing: 2px; }
+h1 span { font-weight: 400; color: var(--meta); font-size: 14px; letter-spacing: 0; margin-left: 8px; }
+.status { color: var(--secondary); font-size: 14px; margin-top: 6px; min-height: 20px; }
+
+/* Capture Button */
+.capture-btn {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  width: 100%; max-width: 400px;
+  margin: 24px auto 0;
+  padding: 18px 24px;
+  font-size: 18px; font-weight: 700; letter-spacing: 1px;
+  font-family: inherit;
+  border: 3px solid var(--border-heavy);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.1s;
+  min-height: 60px;
+}
+.capture-btn.idle { background: var(--bg); color: var(--text); }
+.capture-btn.idle:active { background: var(--inset); }
+.capture-btn.recording { background: var(--red); color: #fff; border-color: var(--red); }
+.capture-btn.recording:active { background: #AA2222; }
+
+/* Recording pulse */
+.rec-dot {
+  width: 14px; height: 14px;
+  background: #fff;
+  border-radius: 50%;
+  animation: pulse 1s ease-in-out infinite;
+}
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+/* Timer */
+.timer { font-size: 32px; font-weight: 700; text-align: center; margin-top: 12px; font-variant-numeric: tabular-nums; }
+
+/* Waveform */
+.wave-section { margin-top: 24px; display: none; }
+.wave-section.active { display: block; }
+.wave-wrap {
+  position: relative;
+  border: 2px solid var(--border-heavy);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #fff;
+  touch-action: none;
+}
+canvas.waveform { display: block; width: 100%; height: 120px; }
+
+/* Trim handles */
+.trim-overlay {
+  position: absolute; top: 0; bottom: 0;
+  pointer-events: none;
+}
+.trim-overlay.left { left: 0; background: rgba(0,0,0,0.15); }
+.trim-overlay.right { right: 0; background: rgba(0,0,0,0.15); }
+.trim-handle {
+  position: absolute; top: 0; bottom: 0; width: 20px;
+  cursor: col-resize;
+  pointer-events: all;
+  display: flex; align-items: center; justify-content: center;
+  z-index: 2;
+}
+.trim-handle::after {
+  content: '';
+  width: 4px; height: 40px;
+  background: var(--text);
+  border-radius: 2px;
+}
+.trim-handle.start { left: -10px; }
+.trim-handle.end { right: -10px; }
+
+/* Trim times */
+.trim-info {
+  display: flex; justify-content: space-between;
+  font-size: 13px; color: var(--meta);
+  margin-top: 4px; font-variant-numeric: tabular-nums;
+}
+
+/* Controls row */
+.controls {
+  display: flex; gap: 10px; margin-top: 16px;
+  flex-wrap: wrap;
+}
+.btn {
+  flex: 1; min-width: 100px;
+  padding: 16px 12px;
+  font-size: 15px; font-weight: 600;
+  font-family: inherit;
+  border: 2px solid var(--border-heavy);
+  border-radius: 6px;
+  cursor: pointer;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 56px;
+}
+.btn:active { background: var(--inset); }
+.btn.primary { background: var(--text); color: var(--bg); }
+.btn.primary:active { background: #333; }
+.btn:disabled { opacity: 0.35; cursor: default; }
+
+/* Options */
+.options {
+  margin-top: 16px;
+  display: flex; gap: 16px; flex-wrap: wrap;
+  align-items: center;
+}
+.opt-group { display: flex; align-items: center; gap: 6px; }
+.opt-group label { font-size: 13px; color: var(--secondary); }
+.opt-group select, .opt-group input {
+  font-family: inherit; font-size: 14px;
+  padding: 8px; border: 2px solid var(--border);
+  border-radius: 4px; background: #fff;
+  min-height: 40px;
+}
+
+/* Clips list */
+.clips { margin-top: 24px; }
+.clips h2 { font-size: 14px; color: var(--meta); letter-spacing: 1px; margin-bottom: 8px; }
+.clip-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-bottom: 6px;
+  background: #fff;
+}
+.clip-item .clip-name { flex: 1; font-size: 14px; font-weight: 600; }
+.clip-item .clip-meta { font-size: 12px; color: var(--meta); }
+.clip-item button {
+  padding: 10px 14px;
+  font-family: inherit; font-size: 13px; font-weight: 600;
+  border: 2px solid var(--border); border-radius: 4px;
+  background: var(--bg); cursor: pointer;
+  min-height: 44px;
+}
+.clip-item button:active { background: var(--inset); }
+
+/* Browser note */
+.note { font-size: 12px; color: var(--meta); margin-top: 16px; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<h1>SNAG <span>system sound → WAV</span></h1>
+<div class="status" id="status">Ready — captures system or tab audio</div>
+
+<button class="capture-btn idle" id="captureBtn" onclick="toggleCapture()">
+  ● CAPTURE
+</button>
+<div class="timer" id="timer"></div>
+
+<div class="wave-section" id="waveSection">
+  <div class="wave-wrap" id="waveWrap">
+    <canvas class="waveform" id="waveCanvas"></canvas>
+    <div class="trim-overlay left" id="trimLeft"></div>
+    <div class="trim-overlay right" id="trimRight"></div>
+    <div class="trim-handle start" id="handleStart"></div>
+    <div class="trim-handle end" id="handleEnd"></div>
+  </div>
+  <div class="trim-info">
+    <span id="trimStartTime">0.000s</span>
+    <span id="trimDuration"></span>
+    <span id="trimEndTime">0.000s</span>
+  </div>
+
+  <div class="options">
+    <div class="opt-group">
+      <label>Rate</label>
+      <select id="sampleRate">
+        <option value="44100" selected>44.1 kHz</option>
+        <option value="22050">22.05 kHz</option>
+        <option value="48000">48 kHz</option>
+      </select>
+    </div>
+    <div class="opt-group">
+      <label>Ch</label>
+      <select id="channels">
+        <option value="1" selected>Mono</option>
+        <option value="2">Stereo</option>
+      </select>
+    </div>
+    <div class="opt-group">
+      <label>Name</label>
+      <input type="text" id="clipName" value="clip" style="width:120px;">
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="btn" id="playBtn" onclick="playTrimmed()">▶ PREVIEW</button>
+    <button class="btn primary" id="dlBtn" onclick="downloadWAV()">↓ WAV</button>
+    <button class="btn" onclick="resetCapture()">✕ CLEAR</button>
+  </div>
+</div>
+
+<div class="clips" id="clipsSection" style="display:none;">
+  <h2>GRABBED</h2>
+  <div id="clipsList"></div>
+</div>
+
+<div class="note">
+  Chrome/Edge recommended — share a tab or screen with "Also share tab/system audio" checked.
+</div>
+
+<script>
+let mediaStream = null;
+let recorder = null;
+let chunks = [];
+let audioBuffer = null;
+let audioCtx = null;
+let trimStart = 0;
+let trimEnd = 1;
+let recording = false;
+let startTime = 0;
+let timerRAF = 0;
+let playSource = null;
+let clipCounter = 0;
+
+const btn = document.getElementById('captureBtn');
+const statusEl = document.getElementById('status');
+const timerEl = document.getElementById('timer');
+const waveSection = document.getElementById('waveSection');
+const waveCanvas = document.getElementById('waveCanvas');
+const waveWrap = document.getElementById('waveWrap');
+const trimLeftEl = document.getElementById('trimLeft');
+const trimRightEl = document.getElementById('trimRight');
+const handleStartEl = document.getElementById('handleStart');
+const handleEndEl = document.getElementById('handleEnd');
+
+async function toggleCapture() {
+  if (recording) {
+    stopCapture();
+  } else {
+    startCapture();
+  }
+}
+
+async function startCapture() {
+  try {
+    // getDisplayMedia — need video in spec, but we only care about audio
+    mediaStream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: true
+    });
+
+    const audioTracks = mediaStream.getAudioTracks();
+    if (audioTracks.length === 0) {
+      statusEl.textContent = 'No audio track — re-share with "Also share audio" checked';
+      mediaStream.getTracks().forEach(t => t.stop());
+      return;
+    }
+
+    // Build audio-only stream for recording
+    const audioStream = new MediaStream(audioTracks);
+    chunks = [];
+    recorder = new MediaRecorder(audioStream, { mimeType: getSupportedMime() });
+    recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+    recorder.onstop = onRecordingStopped;
+
+    recorder.start(100); // 100ms timeslice
+    recording = true;
+    startTime = performance.now();
+
+    btn.className = 'capture-btn recording';
+    btn.innerHTML = '<div class="rec-dot"></div> STOP';
+    statusEl.textContent = 'Recording system audio…';
+    waveSection.classList.remove('active');
+    tickTimer();
+
+    // If user stops sharing via browser UI
+    mediaStream.getVideoTracks().forEach(t => {
+      t.onended = () => { if (recording) stopCapture(); };
+    });
+    audioTracks.forEach(t => {
+      t.onended = () => { if (recording) stopCapture(); };
+    });
+
+  } catch (err) {
+    if (err.name === 'NotAllowedError') {
+      statusEl.textContent = 'Sharing cancelled';
+    } else {
+      statusEl.textContent = 'Error: ' + err.message;
+    }
+  }
+}
+
+function stopCapture() {
+  recording = false;
+  cancelAnimationFrame(timerRAF);
+  if (recorder && recorder.state !== 'inactive') recorder.stop();
+  if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+  btn.className = 'capture-btn idle';
+  btn.innerHTML = '● CAPTURE';
+  statusEl.textContent = 'Processing…';
+}
+
+async function onRecordingStopped() {
+  const blob = new Blob(chunks, { type: recorder.mimeType });
+  try {
+    if (!audioCtx) audioCtx = new AudioContext();
+    const arrayBuf = await blob.arrayBuffer();
+    audioBuffer = await audioCtx.decodeAudioData(arrayBuf);
+    trimStart = 0;
+    trimEnd = 1;
+    drawWaveform();
+    updateTrimUI();
+    waveSection.classList.add('active');
+    statusEl.textContent = 'Captured ' + audioBuffer.duration.toFixed(2) + 's — drag handles to trim, then grab your WAV';
+    timerEl.textContent = '';
+  } catch (err) {
+    statusEl.textContent = 'Decode error: ' + err.message + ' — try a different tab/source';
+    timerEl.textContent = '';
+  }
+}
+
+function getSupportedMime() {
+  const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+  for (const t of types) { if (MediaRecorder.isTypeSupported(t)) return t; }
+  return '';
+}
+
+function tickTimer() {
+  if (!recording) return;
+  const elapsed = (performance.now() - startTime) / 1000;
+  const m = Math.floor(elapsed / 60);
+  const s = Math.floor(elapsed % 60);
+  const ms = Math.floor((elapsed % 1) * 10);
+  timerEl.textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + '.' + ms;
+  timerRAF = requestAnimationFrame(tickTimer);
+}
+
+// ---- Waveform Drawing ----
+function drawWaveform() {
+  const canvas = waveCanvas;
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const W = rect.width, H = rect.height;
+
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, W, H);
+
+  if (!audioBuffer) return;
+
+  const data = audioBuffer.getChannelData(0);
+  const step = Math.ceil(data.length / W);
+  const mid = H / 2;
+
+  ctx.fillStyle = '#1A1A1A';
+  for (let x = 0; x < W; x++) {
+    const start = Math.floor(x * data.length / W);
+    let min = 1, max = -1;
+    for (let j = 0; j < step; j++) {
+      const v = data[start + j] || 0;
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    const top = mid + min * mid;
+    const bottom = mid + max * mid;
+    const barH = Math.max(1, bottom - top);
+    ctx.fillRect(x, top, 1, barH);
+  }
+
+  // Center line
+  ctx.strokeStyle = 'rgba(0,0,0,0.1)';
+  ctx.beginPath();
+  ctx.moveTo(0, mid);
+  ctx.lineTo(W, mid);
+  ctx.stroke();
+}
+
+// ---- Trim Handles ----
+function updateTrimUI() {
+  const W = waveWrap.getBoundingClientRect().width;
+  const lx = trimStart * W;
+  const rx = (1 - trimEnd) * W;
+  trimLeftEl.style.width = lx + 'px';
+  trimRightEl.style.width = rx + 'px';
+  handleStartEl.style.left = (lx - 10) + 'px';
+  handleEndEl.style.right = (rx - 10) + 'px';
+
+  if (audioBuffer) {
+    const dur = audioBuffer.duration;
+    const s = trimStart * dur;
+    const e = trimEnd * dur;
+    document.getElementById('trimStartTime').textContent = s.toFixed(3) + 's';
+    document.getElementById('trimEndTime').textContent = e.toFixed(3) + 's';
+    document.getElementById('trimDuration').textContent = (e - s).toFixed(3) + 's selected';
+  }
+}
+
+function initTrimDrag(handleEl, isStart) {
+  let dragging = false;
+  const onMove = (ex) => {
+    if (!dragging) return;
+    const rect = waveWrap.getBoundingClientRect();
+    let frac = (ex - rect.left) / rect.width;
+    frac = Math.max(0, Math.min(1, frac));
+    if (isStart) {
+      trimStart = Math.min(frac, trimEnd - 0.005);
+    } else {
+      trimEnd = Math.max(frac, trimStart + 0.005);
+    }
+    updateTrimUI();
+  };
+  const onUp = () => { dragging = false; };
+
+  handleEl.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    e.preventDefault();
+    handleEl.setPointerCapture(e.pointerId);
+  });
+  handleEl.addEventListener('pointermove', (e) => onMove(e.clientX));
+  handleEl.addEventListener('pointerup', onUp);
+  handleEl.addEventListener('pointercancel', onUp);
+}
+initTrimDrag(handleStartEl, true);
+initTrimDrag(handleEndEl, false);
+
+// ---- Playback ----
+function playTrimmed() {
+  if (!audioBuffer) return;
+  stopPlayback();
+
+  if (!audioCtx) audioCtx = new AudioContext();
+  const startSample = Math.floor(trimStart * audioBuffer.length);
+  const endSample = Math.floor(trimEnd * audioBuffer.length);
+  const len = endSample - startSample;
+  if (len <= 0) return;
+
+  const trimBuf = audioCtx.createBuffer(audioBuffer.numberOfChannels, len, audioBuffer.sampleRate);
+  for (let ch = 0; ch < audioBuffer.numberOfChannels; ch++) {
+    const src = audioBuffer.getChannelData(ch);
+    const dst = trimBuf.getChannelData(ch);
+    for (let i = 0; i < len; i++) dst[i] = src[startSample + i];
+  }
+
+  playSource = audioCtx.createBufferSource();
+  playSource.buffer = trimBuf;
+  playSource.connect(audioCtx.destination);
+  playSource.onended = () => { document.getElementById('playBtn').textContent = '▶ PREVIEW'; };
+  playSource.start();
+  document.getElementById('playBtn').textContent = '■ STOP';
+}
+
+function stopPlayback() {
+  if (playSource) { try { playSource.stop(); } catch(e){} playSource = null; }
+  document.getElementById('playBtn').textContent = '▶ PREVIEW';
+}
+
+// ---- WAV Export ----
+function downloadWAV() {
+  if (!audioBuffer) return;
+
+  const outRate = parseInt(document.getElementById('sampleRate').value);
+  const outCh = parseInt(document.getElementById('channels').value);
+  const name = document.getElementById('clipName').value.trim() || 'clip';
+
+  const startSample = Math.floor(trimStart * audioBuffer.length);
+  const endSample = Math.floor(trimEnd * audioBuffer.length);
+
+  // Get trimmed PCM (mix to mono if needed, resample if needed)
+  let pcm = getTrimmedPCM(startSample, endSample, outCh);
+  if (outRate !== audioBuffer.sampleRate) {
+    pcm = resample(pcm, audioBuffer.sampleRate, outRate, outCh);
+  }
+
+  const wav = encodeWAV(pcm, outRate, outCh);
+  const url = URL.createObjectURL(wav);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name + '.wav';
+  a.click();
+  URL.revokeObjectURL(url);
+
+  // Add to clips list
+  addClip(name, wav, (endSample - startSample) / audioBuffer.sampleRate, outRate, outCh);
+  clipCounter++;
+  document.getElementById('clipName').value = 'clip' + (clipCounter + 1);
+}
+
+function getTrimmedPCM(startSample, endSample, outCh) {
+  const len = endSample - startSample;
+  const srcCh = audioBuffer.numberOfChannels;
+
+  if (outCh === 1) {
+    // Mix all channels to mono
+    const mono = new Float32Array(len);
+    for (let ch = 0; ch < srcCh; ch++) {
+      const d = audioBuffer.getChannelData(ch);
+      for (let i = 0; i < len; i++) mono[i] += d[startSample + i];
+    }
+    if (srcCh > 1) for (let i = 0; i < len; i++) mono[i] /= srcCh;
+    return mono;
+  } else {
+    // Interleaved stereo
+    const out = new Float32Array(len * 2);
+    const L = audioBuffer.getChannelData(0);
+    const R = srcCh > 1 ? audioBuffer.getChannelData(1) : L;
+    for (let i = 0; i < len; i++) {
+      out[i * 2] = L[startSample + i];
+      out[i * 2 + 1] = R[startSample + i];
+    }
+    return out;
+  }
+}
+
+function resample(pcm, fromRate, toRate, ch) {
+  const ratio = toRate / fromRate;
+  const samplesPerCh = pcm.length / ch;
+  const newLen = Math.round(samplesPerCh * ratio);
+  const out = new Float32Array(newLen * ch);
+
+  for (let i = 0; i < newLen; i++) {
+    const srcIdx = i / ratio;
+    const idx0 = Math.floor(srcIdx);
+    const idx1 = Math.min(idx0 + 1, samplesPerCh - 1);
+    const frac = srcIdx - idx0;
+    for (let c = 0; c < ch; c++) {
+      out[i * ch + c] = pcm[idx0 * ch + c] * (1 - frac) + pcm[idx1 * ch + c] * frac;
+    }
+  }
+  return out;
+}
+
+function encodeWAV(samples, sampleRate, numChannels) {
+  const bytesPerSample = 2;
+  const dataLen = samples.length * bytesPerSample;
+  const buffer = new ArrayBuffer(44 + dataLen);
+  const v = new DataView(buffer);
+
+  function writeStr(offset, str) {
+    for (let i = 0; i < str.length; i++) v.setUint8(offset + i, str.charCodeAt(i));
+  }
+
+  writeStr(0, 'RIFF');
+  v.setUint32(4, 36 + dataLen, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); // PCM
+  v.setUint16(22, numChannels, true);
+  v.setUint32(24, sampleRate, true);
+  v.setUint32(28, sampleRate * numChannels * bytesPerSample, true);
+  v.setUint16(32, numChannels * bytesPerSample, true);
+  v.setUint16(34, 16, true); // 16-bit
+
+  writeStr(36, 'data');
+  v.setUint32(40, dataLen, true);
+
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+  }
+
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+// ---- Clips List ----
+function addClip(name, blob, dur, rate, ch) {
+  const section = document.getElementById('clipsSection');
+  const list = document.getElementById('clipsList');
+  section.style.display = 'block';
+
+  const url = URL.createObjectURL(blob);
+  const item = document.createElement('div');
+  item.className = 'clip-item';
+  item.innerHTML = `
+    <div>
+      <div class="clip-name">${esc(name)}.wav</div>
+      <div class="clip-meta">${dur.toFixed(3)}s · ${rate/1000}kHz · ${ch === 1 ? 'mono' : 'stereo'}</div>
+    </div>
+    <button onclick="playBlob('${url}', this)">▶</button>
+    <button onclick="dlBlob('${url}', '${esc(name)}.wav')">↓</button>
+  `;
+  list.prepend(item);
+}
+
+function playBlob(url, btn) {
+  const a = new Audio(url);
+  btn.textContent = '…';
+  a.onended = () => { btn.textContent = '▶'; };
+  a.play();
+}
+
+function dlBlob(url, name) {
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.click();
+}
+
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
+
+function resetCapture() {
+  stopPlayback();
+  audioBuffer = null;
+  waveSection.classList.remove('active');
+  statusEl.textContent = 'Ready';
+  timerEl.textContent = '';
+}
+
+// Redraw on resize
+window.addEventListener('resize', () => { if (audioBuffer) { drawWaveform(); updateTrimUI(); } });
+</script>
+</body>
+</html>
